@@ -3,6 +3,11 @@ import pygame
 
 from utils import create_path
 from .window import window
+from .decor import BurningUFO, WaterDrop
+
+#id об'єктів шару "декорація"
+UFO_OBJECT_ID = 26
+DROP_OBJECT_ID = 29
 
 ITEM_LAYERS = {
     "heart":   ("шар сердець",   "колізія сердець"),
@@ -21,6 +26,8 @@ class Map:
         self.REMOVED_ITEMS_HITBOXES: list[tuple] = []
 
         self.SHOW_ITEMS_HITBOXES = True
+
+        self.ANIMATED_DECOR = None
 
     def reset(self):
         #перезавантажуємо карту, щоб повернути зібрані серця/щити/ключі/батарейки
@@ -121,11 +128,41 @@ class Map:
 
         return list_hitboxes
 
-    def blit_decorations(self, window):
-        blit_decorations_layer = self.TILEMAP.get_layer_by_name("декорація")
+    def create_animated_decor(self):
+        items = []
 
-        for decoration in blit_decorations_layer:
+        for decoration in self.TILEMAP.get_layer_by_name("декорація"):
+            if decoration.id == UFO_OBJECT_ID:
+                items.append(BurningUFO(decoration.x, decoration.y))
+
+            elif decoration.id == DROP_OBJECT_ID:
+                bbox = decoration.image.get_bounding_rect()
+                drop_x = decoration.x + bbox.centerx
+                drop_y = decoration.y + bbox.top
+
+                #крапля падає на найближчий блок під нею
+                ground_y = self.TILEMAP.height * self.TILEMAP.tileheight
+
+                for block in self.TILEMAP.get_layer_by_name("колізія блоків"):
+                    if block.width and block.x <= drop_x <= block.x + block.width and drop_y + bbox.height <= block.y < ground_y:
+                        ground_y = block.y
+
+                items.append(WaterDrop(drop_x, drop_y, ground_y))
+
+        return items
+
+    def blit_decorations(self, window):
+        if self.ANIMATED_DECOR is None:
+            self.ANIMATED_DECOR = self.create_animated_decor()
+
+        for decoration in self.TILEMAP.get_layer_by_name("декорація"):
+            if decoration.id in (UFO_OBJECT_ID, DROP_OBJECT_ID):
+                continue
+
             window.blit(decoration.image, (decoration.x, decoration.y))
+
+        for item in self.ANIMATED_DECOR:
+            item.draw(window)
 
     def delete_tile(self, x: int, y: int, layer_name: str):
 
@@ -153,12 +190,10 @@ class Map:
             self.REMOVED_ITEMS_HITBOXES.append(removed_hitbox)
 
     def get_item_property(self, item: str, hitbox: pygame.Rect, name: str):
-        _, hitboxes_layer_name = ITEM_LAYERS[item]
+        layer_name = ITEM_LAYERS[item][1]
 
-        for obj in self.TILEMAP.get_layer_by_name(hitboxes_layer_name):
+        for obj in self.TILEMAP.get_layer_by_name(layer_name):
             if int(obj.x) == hitbox.x and int(obj.y) == hitbox.y:
-                return getattr(obj, "properties", {}).get(name)
-
-        return None
+                return obj.properties.get(name)
 
 map_object = Map(tile_map = "Map.tmx")
